@@ -1,0 +1,42 @@
+name: Build PokeExpedition IPA (unsigned)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download official APK
+        run: |
+          mkdir -p "$RUNNER_TEMP/apk"
+          curl -L -o "$RUNNER_TEMP/apk/PokeExpedition-3.0.0.apk" "https://poke-ex.lozumi.com/files/PokeExpedition-3.0.0.apk"
+          ls -l "$RUNNER_TEMP/apk/PokeExpedition-3.0.0.apk"
+
+      - name: Inject www resources from APK
+        run: bash fetch_www.sh "$RUNNER_TEMP/apk/PokeExpedition-3.0.0.apk"
+
+      - name: Build unsigned app
+        run: |
+          xcodebuild -project PokeExpedition.xcodeproj -scheme PokeExpedition -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build
+
+      - name: Package unsigned IPA
+        run: |
+          APP="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/PokeExpedition.app"
+          test -d "$APP"
+          mkdir -p "$RUNNER_TEMP/pkg/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/pkg/Payload/"
+          cd "$RUNNER_TEMP/pkg"
+          zip -qry "$GITHUB_WORKSPACE/PokeExpedition-unsigned.ipa" Payload
+          ls -l "$GITHUB_WORKSPACE/PokeExpedition-unsigned.ipa"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PokeExpedition-unsigned-ipa
+          path: PokeExpedition-unsigned.ipa
