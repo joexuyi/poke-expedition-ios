@@ -10,7 +10,7 @@ final class LocalServer {
     weak var bridge: Bridge?
     private let updater: BundleUpdater
     private var listener: NWListener?
-    private let queue = DispatchQueue(label = "pokeexpedition.server", attributes: .concurrent)
+    private let queue = DispatchQueue(label: "pokeexpedition.server", attributes: .concurrent)
     private(set) var port: Int = 0
 
     private static let portKey = "pokeexpedition.serverPort"

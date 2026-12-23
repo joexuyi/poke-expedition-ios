@@ -21,7 +21,7 @@ final class BundleUpdater {
     /// 热更新根目录：Application Support/PokeExpedition/hotupdate
     let rootDir: URL
 
-    private let queue = DispatchQueue(label = "pokeexpedition.bundle")
+    private let queue = DispatchQueue(label: "pokeexpedition.bundle")
     private var state: [String: Any] = [:]
 
     init(wwwDir: URL) {

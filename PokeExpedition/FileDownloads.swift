@@ -13,7 +13,7 @@ final class FileDownloads {
 
     private var entries: [String: Entry] = [:]
     private var counter = 0
-    private let queue = DispatchQueue(label = "pokeexpedition.files")
+    private let queue = DispatchQueue(label: "pokeexpedition.files")
 
     /// 交付目录（Files 应用可见的固定文件夹，与存档导出/导入同根）
     static var downloadsDir: URL {

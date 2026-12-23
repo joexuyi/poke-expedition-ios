@@ -384,7 +384,7 @@ final class WSConnection {
 final class NetManager {
     weak var bridge: Bridge?
 
-    private let queue = DispatchQueue(label = "pokeexpedition.ws")
+    private let queue = DispatchQueue(label: "pokeexpedition.ws")
     private var counters: [Int: Int] = [0: 0, 1: 1048576]
     private var connections: [Int: WSConnection] = [:]     // connId -> conn
     private var currentBySlot: [Int: Int] = [:]            // slot -> 最近 connId

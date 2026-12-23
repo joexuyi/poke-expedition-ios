@@ -7,7 +7,7 @@ import Network
 final class LanLink {
     weak var bridge: Bridge?
 
-    private let queue = DispatchQueue(label = "pokeexpedition.lan")
+    private let queue = DispatchQueue(label: "pokeexpedition.lan")
     private var listener: NWListener?
     private var connection: NWConnection?
     private var generation = 0

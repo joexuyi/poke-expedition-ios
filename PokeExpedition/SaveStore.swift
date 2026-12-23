@@ -43,7 +43,7 @@ final class SaveStore {
     private(set) var integrity = Integrity()
     /// f0.l 的等价物：刚强制恢复后置位，期间 writeSave 直接回 "ok" 不落盘，防止旧页面把恢复结果冲掉
     private var sealedFlag = false
-    private let queue = DispatchQueue(label = "pokeexpedition.savestore")
+    private let queue = DispatchQueue(label: "pokeexpedition.savestore")
 
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
