@@ -47,8 +47,7 @@ mv .tmp_www/assets/www/* www/
 rm -rf .tmp_www
 
 COUNT=$(find www -type f | wc -l | tr -d ' ')
-BYTES=$(find www -type f -exec stat -c%s {} + 2>/dev/null | awk '{s+=$1} END {print s}' || \
-        find www -type f -exec stat -f%z {} + | awk '{s+=$1} END {print s}')
+BYTES=$(find www -type f -print0 | xargs -0 wc -c | awk '$2=="total"{s+=$1} END {print s}')
 echo "www 文件数: $COUNT（期望 $EXPECTED_FILES），总字节: $BYTES（期望 $EXPECTED_BYTES）"
 if [ "$COUNT" != "$EXPECTED_FILES" ] || [ "$BYTES" != "$EXPECTED_BYTES" ]; then
   echo "警告: www 计数与 APK_INSPECTION.md 记录不一致，请核查" >&2
