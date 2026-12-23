@@ -1,0 +1,4 @@
+# 游戏 www 资源是开发者版权物，只许构建时从 APK 注入，禁止进 git
+www/
+*.ipa
+xcuserdata/
