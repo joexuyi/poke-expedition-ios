@@ -4,7 +4,8 @@
 # 流程（与 ios/fetch_www.sh 同源同校验）：
 #   1) 官方 3.1.0 APK 验大小 + SHA-256（钉死值），解出 assets/www（bundle 188）
 #   2) 打官方 bundle 191 增量包（清单/增量包哈希钉死校验），与 iOS 版内置资源一致
-#   3) 对 _expedition/game.js 打四处「私服补丁」（每处断言恰好命中 1 次）：
+#   3) 对 _expedition/game.js 打「私服补丁」（逐处断言命中次数）：前四处是私服指向，
+#      后三处是家里简化版表单补丁（Joe 2026-12-25：登录/注册去邮箱、验证码、勾选）：
 #      - SITE 常量            -> http://192.168.3.123:8000
 #      - siteBase() 正则      -> 只认 http://192.168.3.123:8000
 #      - REMOTE_WS 常量       -> ws://192.168.3.123:8000/api/battle/v1/ws
@@ -100,7 +101,7 @@ if [ "$COUNT" != "18250" ]; then
 fi
 echo "www 文件数: $COUNT"
 
-# ---- 四处私服补丁（逐处断言命中次数） ----
+# ---- 私服补丁 + 家里简化版表单补丁（逐处断言命中次数） ----
 WWW="$WWW" python3 - <<'PYEOF'
 import os
 path = os.path.join(os.environ['WWW'], '_expedition', 'game.js')
@@ -115,6 +116,18 @@ patches = [
     # wsUrl() 与节点探测 probeOne 两处拼 WS 地址，命中 2 次都改
     ('.replace(/^https:/, "wss:")',
      '.replace(/^http:/, "ws:")', 2),
+    # 家里简化版表单（Joe 2026-12-25）：登录只输账户名+密码——把 loginView 的
+    # 验证码框换成空占位 + 固定假值（服务端已不验验证码，假值只是过客户端非空检查），
+    # 标题「用户名或邮箱」改回「用户名」（私服登录只认用户名）。
+    (('    const [fu, u] = field("用户名或邮箱", { type: "text", maxlength: "254", autocomplete: "username", value: prefGet("lastUser") || "" }), [fp, p] = field("密码", { type: "password", maxlength: "128", autocomplete: "current-password" });' + chr(10) + '    const cap = captchaBox(), msg = msgEl();'),
+     ('    const [fu, u] = field("用户名", { type: "text", maxlength: "254", autocomplete: "username", value: prefGet("lastUser") || "" }), [fp, p] = field("密码", { type: "password", maxlength: "128", autocomplete: "current-password" });' + chr(10) + '    const cap = { el: h3("span", {}), value: () => ({ captchaId: "", captcha: "home" }), refresh: () => {} }, msg = msgEl();')),
+    # 注册不要邮箱：registerView 的邮箱字段换成空占位（提交时 email 传空串，服务端不要求）
+    ('    const [fe, e] = field("邮箱", { type: "email", maxlength: "254", autocomplete: "email", placeholder: "找回密码用；一个邮箱只能注册一个账号" });',
+     '    const fe = h3("span", {}), e = { value: "" };'),
+    # 注册不要验证码、不用勾选：验证码框换空占位+假值；年龄/协议两个勾选框换成
+    # 预置 checked=true 的空占位，提交路径上的两道勾选检查直接通过
+    ('    const cap = captchaBox(), msg = msgEl(), age = h3("input", { type: "checkbox", class: "start-age" }), agree = h3("input", { type: "checkbox", class: "start-agree" });',
+     '    const cap = { el: h3("span", {}), value: () => ({ captchaId: "", captcha: "home" }), refresh: () => {} }, msg = msgEl(), age = Object.assign(h3("span", {}), { checked: true }), agree = Object.assign(h3("span", {}), { checked: true });'),
 ]
 for old, new, *expect in patches:
     want = expect[0] if expect else 1
@@ -122,7 +135,7 @@ for old, new, *expect in patches:
     assert n == want, f'补丁命中 {n} 次（期望 {want}）: {old[:60]}'
     src = src.replace(old, new)
 open(path, 'w', encoding='utf-8').write(src)
-print('私服补丁已应用: 4 处')
+print('私服补丁已应用: 7 处')
 PYEOF
 
 echo "www 准备完成（bundle 191 + 私服补丁） -> $(pwd)/$WWW"
