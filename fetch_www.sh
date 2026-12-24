@@ -107,7 +107,8 @@ if [ "$COUNT" != "$PATCH191_FILES" ] || [ "$BYTES" != "$PATCH191_BYTES" ]; then
   exit 1
 fi
 
-# ---- 私服版（build 8 起）：对 _expedition/game.js 打四处补丁（与安卓 prepare_www.sh 同一套） ----
+# ---- 私服版（build 8 起）：对 _expedition/game.js 打私服补丁（与安卓 prepare_www.sh 同一套） ----
+# 前四处是私服指向；后三处是 build 9 的家里简化版表单补丁（登录/注册去邮箱、验证码、勾选）。
 # 原生层 ApiClient（host 写死拼接）/ WSClient（validateURL 改写）已把账号与对战流量
 # 钉死家里私服，这一层是纵深防御：让 JS 自己拼的 SITE / siteBase / REMOTE_WS 也只
 # 指向私服。热更新（按 Joe 指令仍走官方）覆盖 www 后补丁会失效，但桥层改写兜底，
@@ -125,6 +126,18 @@ patches = [
     # wsUrl() 与节点探测 probeOne 两处拼 WS 地址，命中 2 次都改
     ('.replace(/^https:/, "wss:")',
      '.replace(/^http:/, "ws:")', 2),
+    # 家里简化版表单（Joe 2026-12-25）：登录只输账户名+密码——把 loginView 的
+    # 验证码框换成空占位 + 固定假值（服务端已不验验证码，假值只是过客户端非空检查），
+    # 标题「用户名或邮箱」改回「用户名」（私服登录只认用户名）。
+    (('    const [fu, u] = field("用户名或邮箱", { type: "text", maxlength: "254", autocomplete: "username", value: prefGet("lastUser") || "" }), [fp, p] = field("密码", { type: "password", maxlength: "128", autocomplete: "current-password" });' + chr(10) + '    const cap = captchaBox(), msg = msgEl();'),
+     ('    const [fu, u] = field("用户名", { type: "text", maxlength: "254", autocomplete: "username", value: prefGet("lastUser") || "" }), [fp, p] = field("密码", { type: "password", maxlength: "128", autocomplete: "current-password" });' + chr(10) + '    const cap = { el: h3("span", {}), value: () => ({ captchaId: "", captcha: "home" }), refresh: () => {} }, msg = msgEl();')),
+    # 注册不要邮箱：registerView 的邮箱字段换成空占位（提交时 email 传空串，服务端不要求）
+    ('    const [fe, e] = field("邮箱", { type: "email", maxlength: "254", autocomplete: "email", placeholder: "找回密码用；一个邮箱只能注册一个账号" });',
+     '    const fe = h3("span", {}), e = { value: "" };'),
+    # 注册不要验证码、不用勾选：验证码框换空占位+假值；年龄/协议两个勾选框换成
+    # 预置 checked=true 的空占位，提交路径上的两道勾选检查直接通过
+    ('    const cap = captchaBox(), msg = msgEl(), age = h3("input", { type: "checkbox", class: "start-age" }), agree = h3("input", { type: "checkbox", class: "start-agree" });',
+     '    const cap = { el: h3("span", {}), value: () => ({ captchaId: "", captcha: "home" }), refresh: () => {} }, msg = msgEl(), age = Object.assign(h3("span", {}), { checked: true }), agree = Object.assign(h3("span", {}), { checked: true });'),
 ]
 for old, new, *expect in patches:
     want = expect[0] if expect else 1
@@ -132,6 +145,6 @@ for old, new, *expect in patches:
     assert n == want, f'私服补丁命中 {n} 次（期望 {want}）: {old[:60]}'
     src = src.replace(old, new)
 open(path, 'w', encoding='utf-8').write(src)
-print('私服补丁已应用: 4 处')
+print('私服补丁已应用: 7 处')
 PYEOF
 echo "www 注入完成（bundle 191 + 私服补丁） -> $(pwd)/www"
