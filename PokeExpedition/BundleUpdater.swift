@@ -19,7 +19,7 @@ final class BundleUpdater {
     /// 频道验签公钥（m/w.java g，base64 SubjectPublicKeyInfo，EC P-256）
     static let channelPubKeyB64 = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEGdDVRXhKBodhOo5Nvd8cNLsEP+MQuKDk39zsD6KyhxvoS9fHlh4700c4PfkJocOI5Srpu+RHd11h31aOqd04WA=="
     static let hotupdateUA = "PokeExpedition (Android; hotupdate)"
-    static let builtinCode = 188
+    static let builtinCode = 191
     static let apkVersionCode = 63
     static let nativeApi = 4
 

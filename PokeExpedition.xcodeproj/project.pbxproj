@@ -21,6 +21,7 @@
 		10000000000000000000010C /* LocalServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000010C /* LocalServer.swift */; };
 		10000000000000000000010D /* Bridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000010D /* Bridge.swift */; };
 		10000000000000000000010E /* www in Resources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000010E /* www */; };
+		10000000000000000000010F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000111 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -40,6 +41,7 @@
 		20000000000000000000010E /* www */ = {isa = PBXFileReference; lastKnownFileType = folder; path = www; sourceTree = "<group>"; };
 		20000000000000000000010F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		200000000000000000000110 /* PokeExpedition.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PokeExpedition.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000111 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -58,6 +60,7 @@
 			children = (
 				400000000000000000000102 /* PokeExpedition */,
 				20000000000000000000010E /* www */,
+				200000000000000000000111 /* Assets.xcassets */,
 				400000000000000000000103 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -150,6 +153,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				10000000000000000000010E /* www in Resources */,
+				10000000000000000000010F /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -210,7 +214,8 @@
 				CODE_SIGN_STYLE = Manual;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGNING_REQUIRED = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CURRENT_PROJECT_VERSION = 7;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = PokeExpedition/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -236,7 +241,8 @@
 				CODE_SIGN_STYLE = Manual;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGNING_REQUIRED = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CURRENT_PROJECT_VERSION = 7;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = PokeExpedition/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;

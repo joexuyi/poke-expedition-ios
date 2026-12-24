@@ -53,4 +53,57 @@ if [ "$COUNT" != "$EXPECTED_FILES" ] || [ "$BYTES" != "$EXPECTED_BYTES" ]; then
   echo "警告: www 计数与 APK_INSPECTION.md 记录不一致，请核查" >&2
   exit 1
 fi
-echo "www 注入完成 -> $(pwd)/www"
+
+# ---- 离线版（build 4 起）：把官方 bundle 191 增量包预先打进 www ----
+# 开机即 bundle 191（资源与官方当前版一致），不必联网检查更新。
+# 清单与增量包均取自官网，SHA-256 与官方频道公布值钉死校验。
+PATCH191_MANIFEST_URL="https://poke-ex.lozumi.com/api/v1/bundles/191.json"
+PATCH191_MANIFEST_SHA="8ca424df43a2e239849521ffcc98ac39f0f7f2662e361ccd8ce01e87bfbd3ef5"
+PATCH191_PACK_URL="https://poke-ex.lozumi.com/packs/191/from-188.zip"
+PATCH191_PACK_SHA="e43283a147ad59f0a4cd28496dfb7eb9f503edea51589ef57ab3f68d63c81b0f"
+PATCH191_FILES=18250
+PATCH191_BYTES=341178994
+
+curl -fsSL -o .patch191.json "$PATCH191_MANIFEST_URL"
+curl -fsSL -o .patch191.zip "$PATCH191_PACK_URL"
+M_SHA=$(shasum -a 256 .patch191.json | awk '{print $1}')
+P_SHA=$(shasum -a 256 .patch191.zip | awk '{print $1}')
+if [ "$M_SHA" != "$PATCH191_MANIFEST_SHA" ] || [ "$P_SHA" != "$PATCH191_PACK_SHA" ]; then
+  echo "bundle 191 补丁哈希不对: manifest=$M_SHA pack=$P_SHA" >&2; exit 1
+fi
+echo "bundle 191 补丁校验通过"
+
+python3 - <<'PYEOF'
+import json, zipfile, hashlib, os, sys
+old = json.load(open('www/bundle-manifest.json'))
+new = json.load(open('.patch191.json'))
+assert new['bundle'] == 191, new['bundle']
+z = zipfile.ZipFile('.patch191.zip')
+changed = 0
+for path, (sha, size) in new['files'].items():
+    if old['files'].get(path) == [sha, size]:
+        continue
+    ext = '.' + path.rsplit('.', 1)[-1]
+    data = z.read(sha + ext)
+    assert hashlib.sha256(data).hexdigest() == sha and len(data) == size, path
+    dest = os.path.join('www', path)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with open(dest, 'wb') as f:
+        f.write(data)
+    changed += 1
+assert changed == 13, changed
+builtin = {k: new[k] for k in ('assets', 'bundle', 'files', 'format', 'nativeApi', 'version')}
+with open('www/bundle-manifest.json', 'w') as f:
+    json.dump(builtin, f, separators=(',', ':'))
+print('bundle 191 补丁已应用: 替换文件', changed)
+PYEOF
+rm -f .patch191.json .patch191.zip
+
+COUNT=$(find www -type f | wc -l | tr -d ' ')
+BYTES=$(find www -type f -print0 | xargs -0 wc -c | awk '$2=="total"{s+=$1} END {print s}')
+echo "打补丁后 www 文件数: ${COUNT}（期望 ${PATCH191_FILES}），总字节: ${BYTES}（期望 ${PATCH191_BYTES}）"
+if [ "$COUNT" != "$PATCH191_FILES" ] || [ "$BYTES" != "$PATCH191_BYTES" ]; then
+  echo "警告: 打补丁后 www 计数不一致，请核查" >&2
+  exit 1
+fi
+echo "www 注入完成（bundle 191） -> $(pwd)/www"

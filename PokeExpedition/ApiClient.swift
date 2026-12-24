@@ -66,6 +66,10 @@ final class ApiClient: NSObject, URLSessionTaskDelegate {
         func done(_ status: Int, _ headers: String, _ body: String) {
             bridge?.apiCallback(id: id, status: status, headersJson: headers, body: body)
         }
+        // 离线版（build 4 起）：账号/云存档/对战 API 全部关闭，不发任何请求，
+        // 按网络失败回给 JS（status 0 是游戏既有的断网处理路径）。
+        done(0, "{}", "离线版：联网功能已关闭")
+        return
         let m = method.uppercased()
         guard ["GET", "POST", "PUT", "DELETE"].contains(m) else {
             done(0, "{}", "不支持的请求方法：\(method)")

@@ -157,7 +157,7 @@ final class LocalServer {
         // Range 支持（音频/视频拖动）
         if let rangeHeader = state.rangeHeader,
            let (start, end) = LocalServer.parseRange(rangeHeader, total: data.count) {
-            let slice = data.subdata(in: start...end)
+            let slice = data.subdata(in: start..<(end + 1))
             send(conn, status: 206, reason: "Partial Content", contentType: mime, body: slice,
                  extraHeaders: ["Content-Range": "bytes \(start)-\(end)/\(data.count)",
                                 "Accept-Ranges": "bytes"])

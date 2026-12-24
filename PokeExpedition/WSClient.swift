@@ -405,15 +405,16 @@ final class NetManager {
     /// netOpen（槽位 0）成功返回 "ok"；netOpenSlot 返回 "ok:<connId>"。失败返回错误串。
     func open(slot: Int, href: String, headersJson: String) -> String {
         guard let target = WSConnection.validateURL(href) else { return "不允许的地址" }
+        _ = target
         var result = ""
         queue.sync {
             let next = (counters[slot] ?? 0) + 1
             counters[slot] = next
-            let conn = WSConnection(connId: next, slot: slot, queue: queue)
-            conn.manager = self
-            connections[next] = conn
             currentBySlot[slot] = next
-            conn.open(target: target, headersJson: headersJson)
+            // 离线版（build 4 起）：不建立真实连接，直接按连接失败回一个 error 事件
+            //（游戏既有的断网处理路径），不向服务器发任何数据。
+            emit(type: "error", data: jsonStringify(["code": 0, "reason": "离线版：联网功能已关闭"]),
+                 connId: next)
             result = slot == 0 ? "ok" : "ok:\(next)"
         }
         return result

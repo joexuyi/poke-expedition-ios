@@ -8,6 +8,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
     private var bridge: Bridge?
     private var server: LocalServer?
     private var markerLabel: UILabel?
+    private var dbgTimer: Timer?
     private var toastLabel: UILabel?
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
@@ -20,10 +21,15 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         super.viewDidLoad()
         view.backgroundColor = .black
 
-        // 音频会话设为游戏类（契约 §9）
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default)
-        try? session.setActive(true)
+        // 音频会话设为游戏类（契约 §9）；回前台/打断结束时必须重新激活——
+        // iOS 切后台后会把会话停在未激活状态，游戏显示「正在播放」却没声音（build 5 修复）。
+        activateAudioSession()
+        NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive),
+                                               name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(audioInterruptionEnded),
+                                               name: AVAudioSession.interruptionNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive),
+                                               name: AVAudioSession.routeChangeNotification, object: nil)
 
         setupMarker()
 
@@ -56,7 +62,103 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
     }
 
     @objc private func appWillEnterForeground() {
-        evaluate("window.__pokeAppPause&&window.__pokeAppPause(false)")
+        recoverAudio()
+    }
+
+    @objc private func appDidBecomeActive() {
+        recoverAudio()
+    }
+
+    @objc private func audioInterruptionEnded(_ note: Notification) {
+        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+        recoverAudio()
+    }
+
+    private func activateAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default)
+        try? session.setActive(true)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // LiveContainer 里 UIApplication 通知不一定送达客人应用，viewWillAppear 是另一条回前台路径
+        if webView != nil { recoverAudio() }
+    }
+
+    // build 7 声音恢复：桌面实测证明游戏的 JS 调度链切后台后能自愈（AUDIO_SIM_TEST.md），
+    // 真凶在 iOS 侧「ctx 报 running 但渲染已死」一类状态。故在 build 6 的解锁+resume 之外，
+    // 回前台对每个上下文再做一次完整的 suspend→resume 周期，并把原生音频会话的输出
+    // 路由写进版本标记（Swift 侧拼接），一次截图即可判读原生侧状态。
+    // build 6 声音恢复：游戏自己的 shell.js 在切后台时把全部 AudioContext 锁住——
+    // appHidden=true 期间它把每个上下文的 resume() 改成了空操作，只有它自己的
+    // setAppHidden(false)（由 __pokeAppPause(false) 触发）或对实例调 __rawResume 能解锁。
+    // build 5 调的是被它改过的 resume，所以无效。这次三管齐下：先激活系统音频会话，
+    // 再调 __pokeAppPause(false) 走它自己的解锁，最后对登记表里的实例补调 __rawResume；
+    // 同时把 hidden 状态与各上下文状态写进页面标题，轮询后显示到版本标记上供截图定位。
+    private static let audioRecoverJS = """
+    (function(){
+      try {
+        if (window.__pokeAppPause) window.__pokeAppPause(false);
+        var out = [];
+        var list = window.__pokeCtxs || [];
+        for (var i = 0; i < list.length; i++) {
+          var c = list[i];
+          try {
+            if (c && c.state && c.state !== 'closed') {
+              if (typeof c.__rawResume === 'function') { var p = c.__rawResume.call(c); if (p && p.catch) p.catch(function(){}); }
+              else if (typeof c.resume === 'function') { var q = c.resume(); if (q && q.catch) q.catch(function(){}); }
+            }
+            out.push(c ? String(c.state) : 'nil');
+          } catch (e) { out.push('err'); }
+        }
+        var base = 'DBG hidden=' + (window.__pokeAppHidden ? String(window.__pokeAppHidden()) : '?') + ' ctx=' + (out.length ? out.join(',') : 'none');
+        document.title = base;
+        setTimeout(function(){
+          var cyc = [];
+          for (var j = 0; j < list.length; j++) {
+            var cc = list[j];
+            if (!cc || !cc.state || cc.state === 'closed' || typeof cc.suspend !== 'function') { cyc.push('skip'); continue; }
+            (function(c2){
+              try {
+                var sp = c2.suspend();
+                var done = function(){
+                  try {
+                    if (typeof c2.__rawResume === 'function') { var rp = c2.__rawResume.call(c2); if (rp && rp.catch) rp.catch(function(){}); }
+                    else if (typeof c2.resume === 'function') { var rq = c2.resume(); if (rq && rq.catch) rq.catch(function(){}); }
+                  } catch (e) {}
+                  cyc.push(String(c2.state));
+                  document.title = base + ' cyc=' + cyc.join(',');
+                };
+                if (sp && sp.then) sp.then(function(){ setTimeout(done, 250); }); else setTimeout(done, 250);
+              } catch (e) { cyc.push('err'); }
+            })(cc);
+          }
+        }, 350);
+      } catch (e) { document.title = 'DBG err'; }
+    })();
+    """
+
+    private func recoverAudio() {
+        activateAudioSession()
+        for delay in [0.0, 0.4, 1.2] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.evaluate(Self.audioRecoverJS)
+            }
+        }
+        dbgTimer?.invalidate()
+        dbgTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            if let t = self.webView?.title, t.hasPrefix("DBG") {
+                let s = AVAudioSession.sharedInstance()
+                let port = s.currentRoute.outputs.first?.portType.rawValue ?? "none"
+                self.markerLabel?.text = t + " / b7 out=" + port + (s.isOtherAudioPlaying ? " other" : "")
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+            self?.dbgTimer?.invalidate()
+        }
     }
 
     override func didReceiveMemoryWarning() {
@@ -74,6 +176,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         let controller = WKUserContentController()
         controller.addUserScript(WKUserScript(source: Bridge.shimJS, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        controller.addUserScript(WKUserScript(source: Self.audioKeeperJS, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         controller.addUserScript(WKUserScript(source: Bridge.styleJS, injectionTime: .atDocumentEnd, forMainFrameOnly: false))
         config.userContentController = controller
 
@@ -92,6 +195,43 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         self.webView = webView
         webView.load(URLRequest(url: URL(string: "http://127.0.0.1:\(port)/")!))
     }
+
+    // 音频引擎登记表（build 5）：包住 AudioContext 构造器，把游戏创建的每个音频上下文
+    // 登记下来，供回前台时由 __pokeAudioRecover 统一 resume。
+    private static let audioKeeperJS = """
+    (function(){
+      try {
+        var reg = window.__pokeCtxs = window.__pokeCtxs || [];
+        function wrap(name){
+          var Orig = window[name];
+          if (!Orig || Orig.__pokeWrapped) return;
+          function Wrapped(){
+            var args = Array.prototype.slice.call(arguments);
+            try { var c = Reflect.construct(Orig, args, Orig); reg.push(c); return c; }
+            catch (e) {
+              var F = Function.prototype.bind.apply(Orig, [null].concat(args));
+              var c2 = new F(); reg.push(c2); return c2;
+            }
+          }
+          Wrapped.prototype = Orig.prototype;
+          Wrapped.__pokeWrapped = true;
+          try { Object.defineProperty(window, name, { value: Wrapped, writable: true, configurable: true }); }
+          catch (e) { window[name] = Wrapped; }
+        }
+        wrap('AudioContext'); wrap('webkitAudioContext'); wrap('OfflineAudioContext');
+        window.__pokeAudioRecover = function(){
+          for (var i = 0; i < reg.length; i++) {
+            var c = reg[i];
+            try {
+              if (c && typeof c.resume === 'function' && c.state && c.state !== 'running' && c.state !== 'closed') {
+                var p = c.resume(); if (p && p.catch) p.catch(function(){});
+              }
+            } catch (e) {}
+          }
+        };
+      } catch (e) {}
+    })();
+    """
 
     func evaluate(_ js: String) {
         webView?.evaluateJavaScript(js, completionHandler: nil)
@@ -124,7 +264,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
 
     private func setupMarker() {
         let label = UILabel()
-        label.text = "PokeExpedition iOS build 3 / bundle 188"
+        label.text = "PokeExpedition iOS build 6 离线版 / bundle 191"
         label.font = .systemFont(ofSize: 10)
         label.textColor = UIColor.white.withAlphaComponent(0.55)
         label.backgroundColor = UIColor.black.withAlphaComponent(0.25)
@@ -140,7 +280,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
 
     private func updateMarker() {
         let code = bridge?.updater.activeCode ?? BundleUpdater.builtinCode
-        markerLabel?.text = "PokeExpedition iOS build 3 / bundle \(code)"
+        markerLabel?.text = "PokeExpedition iOS build 6 离线版 / bundle \(code)"
     }
 
     // MARK: - Toast
@@ -198,7 +338,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         let code = bridge?.updater.activeCode ?? BundleUpdater.builtinCode
         let alert = UIAlertController(
             title: "宝可梦远征",
-            message: "游戏版本 3.1.0（bundle \(code)）\nPokeExpedition iOS build 3\nbundle id com.joexuyi.pokeexpedition",
+            message: "游戏版本 3.1.0（bundle \(code)）\nPokeExpedition iOS build 6（离线版）\nbundle id com.joexuyi.pokeexpedition",
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "好", style: .default))
         present(alert, animated: true)

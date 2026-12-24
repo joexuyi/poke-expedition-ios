@@ -4,6 +4,8 @@
 <dict>
 	<key>CFBundleDisplayName</key>
 	<string>宝可梦远征</string>
+	<key>CFBundleExecutable</key>
+	<string>PokeExpedition</string>
 	<key>CFBundleName</key>
 	<string>PokeExpedition</string>
 	<key>CFBundleIdentifier</key>
@@ -47,6 +49,8 @@
 	<true/>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>用于游戏内扫码功能（与安卓版相同的相机用途）。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用于与附近设备局域网联机对战（与安卓版相同的 47615 端口直连）。</string>
 	<key>NSAppTransportSecurity</key>
