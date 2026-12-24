@@ -106,7 +106,7 @@ final class WSConnection {
         lines.append("Connection: Upgrade")
         lines.append("Sec-WebSocket-Key: \(wsKey)")
         lines.append("Sec-WebSocket-Version: 13")
-        lines.append("User-Agent: PokeExpedition/3.0.0 (Android)")
+        lines.append("User-Agent: PokeExpedition/3.1.0 (Android)")
         // headersJson 只放行 X-Play-Id（n0.e）
         if let obj = jsonParseObject(headersJson), let pid = obj["X-Play-Id"] as? String,
            !pid.isEmpty, pid.count <= 200,

@@ -12,7 +12,7 @@ final class BundleUpdater {
     /// 频道验签公钥（m/w.java g，base64 SubjectPublicKeyInfo，EC P-256）
     static let channelPubKeyB64 = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEGdDVRXhKBodhOo5Nvd8cNLsEP+MQuKDk39zsD6KyhxvoS9fHlh4700c4PfkJocOI5Srpu+RHd11h31aOqd04WA=="
     static let hotupdateUA = "PokeExpedition (Android; hotupdate)"
-    static let builtinCode = 155
+    static let builtinCode = 188
     static let apkVersionCode = 62
     static let nativeApi = 4
 
@@ -100,12 +100,12 @@ final class BundleUpdater {
                 "builtin": BundleUpdater.builtinCode,
                 "active": activeCode ?? BundleUpdater.builtinCode,
                 "nativeApi": BundleUpdater.nativeApi,
-                "version": (active?["version"] as? String) ?? "3.0.0",
-                "builtinVersion": (builtin?["version"] as? String) ?? "3.0.0",
+                "version": (active?["version"] as? String) ?? "3.1.0",
+                "builtinVersion": (builtin?["version"] as? String) ?? "3.1.0",
             ]
             if let p = pending {
-                info["pending"] = (p["code"] as? Int) ?? NSNull()
-                info["pendingVersion"] = (p["version"] as? String) ?? NSNull()
+                info["pending"] = (p["code"] as? Int) ?? (NSNull() as Any)
+                info["pendingVersion"] = (p["version"] as? String) ?? (NSNull() as Any)
                 info["mandatory"] = (p["mandatory"] as? Bool) ?? false
             } else {
                 info["pending"] = NSNull()
@@ -192,7 +192,7 @@ final class BundleUpdater {
             // 紧接着推一次 pending bundle 信息（JS 的 bundleReady 显示更新条）
             if let p = self?.pending, let code = p["code"] as? Int {
                 let info: [String: Any] = ["code": code,
-                                           "version": (p["version"] as? String) ?? NSNull(),
+                                           "version": (p["version"] as? String) ?? (NSNull() as Any),
                                            "mandatory": (p["mandatory"] as? Bool) ?? false,
                                            "notes": (p["notes"] as? String) ?? ""]
                 self?.bridge?.updateCallback(type: "bundle", dataJson: jsonStringify(info))
@@ -331,7 +331,7 @@ final class BundleUpdater {
             try data.write(to: dest)
             doneBytes += item.size
             bridge?.updateCallback(type: "progress", dataJson: jsonStringify(
-                ["code": code, "version": (offer["version"] as? String) ?? NSNull(),
+                ["code": code, "version": (offer["version"] as? String) ?? (NSNull() as Any),
                  "done": doneBytes, "total": totalBytes]))
         }
         try manifestText.write(to: staging.appendingPathComponent("manifest.json"), atomically: true, encoding: .utf8)
@@ -342,12 +342,12 @@ final class BundleUpdater {
         try FileManager.default.moveItem(at: staging, to: finalDir)
         state["seq"] = seq
         state["pending"] = ["code": code,
-                            "version": (offer["version"] as? String) ?? NSNull(),
+                            "version": (offer["version"] as? String) ?? (NSNull() as Any),
                             "mandatory": (offer["mandatory"] as? Bool) ?? false,
                             "notes": (offer["notes"] as? String) ?? ""]
         persistState()
         bridge?.updateCallback(type: "ready", dataJson: jsonStringify(
-            ["code": code, "version": (offer["version"] as? String) ?? NSNull(),
+            ["code": code, "version": (offer["version"] as? String) ?? (NSNull() as Any),
              "mandatory": (offer["mandatory"] as? Bool) ?? false,
              "notes": (offer["notes"] as? String) ?? "",
              "bytes": totalBytes, "files": todo.count]))

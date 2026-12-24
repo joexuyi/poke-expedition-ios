@@ -95,8 +95,8 @@ final class Bridge {
         switch method {
         // 身份组
         case "nativeApi": return "4"
-        case "appVersion": return "3.0.0"
-        case "deviceLabel": return "安卓 3.0.0"
+        case "appVersion": return "3.1.0"
+        case "deviceLabel": return "安卓 3.1.0"
         case "appIdentity": return appIdentity()
         case "hwId": return hwId()
         case "unsupported": return ""
@@ -182,10 +182,10 @@ final class Bridge {
             "env": "prod",
             "base": "https://poke-ex.lozumi.com",
             "apk": BundleUpdater.apkVersionCode,
-            "version": "3.0.0",
+            "version": "3.1.0",
             "signer": NSNull(),      // iOS 无安卓签名证书；JS 对 null 的路径已核（契约 §1）
             "bundle": updater.activeCode ?? BundleUpdater.builtinCode,
-            "bundleVersion": (active?["version"] as? String) ?? NSNull(),
+            "bundleVersion": (active?["version"] as? String) ?? (NSNull() as Any),
             "nativeApi": 4,
         ]
         return jsonStringify(identity)

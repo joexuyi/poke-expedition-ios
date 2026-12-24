@@ -92,7 +92,7 @@ final class ApiClient: NSObject, URLSessionTaskDelegate {
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("PokeExpedition/3.0.0 (Android)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PokeExpedition/3.1.0 (Android)", forHTTPHeaderField: "User-Agent")
         let usedToken = TokenStore.shared.token
         if let token = usedToken {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
