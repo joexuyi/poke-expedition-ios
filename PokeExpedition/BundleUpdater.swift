@@ -1,19 +1,26 @@
 import Foundation
 import CryptoKit
+import Compression
 
 /// 资源热更新 —— 安卓 m/w.java（BundleManager）的复刻（契约 §5）。
-/// 与安卓的唯一有意差异：v1 不下增量 zip 包，统一走代码里本来就有的
-/// 单文件内容寻址通道 objects/<sha256><ext>（安卓在无匹配增量包时走同一路径）。
+/// URL 规则（2026-12-24 对照安卓 dex m/w.java 与线上实测钉死）：
+/// 频道里的 manifest 路径与 packs 路径都相对**站点根**解析，不是相对频道目录；
+/// 单文件通道 objects/<sha256><ext> 同样挂在站点根下。安卓优先下增量 zip 包
+/// （packs/<to>/from-<from>.zip，条目名 = <文件sha256><扩展名>），包里没有的
+/// 文件再走 objects/ 单文件通道，本类同序复刻（zip 解压为自写最小实现，
+/// 每个文件落盘前都验 SHA-256，验不过整次更新作废，不会写坏资源）。
 final class BundleUpdater {
     weak var bridge: Bridge?
 
     static let channelURL = "https://poke-ex.lozumi.com/api/v1/channels/stable.json"
+    /// 站点根：manifest / packs / objects 路径都相对它解析（安卓 m/w.java 同规则）
+    static let siteRoot = "https://poke-ex.lozumi.com/"
     static let latestURL = "https://poke-ex.lozumi.com/api/v1/latest.json"
     /// 频道验签公钥（m/w.java g，base64 SubjectPublicKeyInfo，EC P-256）
     static let channelPubKeyB64 = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEGdDVRXhKBodhOo5Nvd8cNLsEP+MQuKDk39zsD6KyhxvoS9fHlh4700c4PfkJocOI5Srpu+RHd11h31aOqd04WA=="
     static let hotupdateUA = "PokeExpedition (Android; hotupdate)"
     static let builtinCode = 188
-    static let apkVersionCode = 62
+    static let apkVersionCode = 63
     static let nativeApi = 4
 
     /// 内置 www 目录（App 包内，由 fetch_www.sh 注入）
@@ -285,8 +292,8 @@ final class BundleUpdater {
             return
         }
         // 3) manifest：哈希校验 + bundle 号 + assets 指纹须与当前生效一致
-        let base = (BundleUpdater.channelURL as NSString).deletingLastPathComponent + "/"
-        let manifestData = try fetchData(base + manifestPath, maxBytes: 4 * 1024 * 1024)
+        // manifest 路径相对站点根（安卓 m/w.java 实证；拼到 channels/ 目录下会 404）
+        let manifestData = try fetchData(BundleUpdater.siteRoot + manifestPath, maxBytes: 4 * 1024 * 1024)
         guard sha256Hex(manifestData) == manifestSha,
               let manifestText = String(data: manifestData, encoding: .utf8),
               let manifest = jsonParseObject(manifestText),
@@ -313,16 +320,39 @@ final class BundleUpdater {
                 totalBytes += size
             }
         }
-        // 5) 逐文件走 objects/<sha><ext> 内容寻址下载（安卓的单文件通道），写入暂存目录
+        // 5) 下载变更文件写入暂存目录：优先增量 zip 包（安卓首选，契约 §5 第 6 步），
+        // 包里没有的文件走站点根下 objects/<sha><ext> 单文件通道兜底。
         let staging = rootDir.appendingPathComponent("bundles/\(code).tmp", isDirectory: true)
         let filesDir = staging.appendingPathComponent("files", isDirectory: true)
         try? FileManager.default.removeItem(at: staging)
         try FileManager.default.createDirectory(at: filesDir, withIntermediateDirectories: true)
-        let manifestBase = ((base + manifestPath) as NSString).deletingLastPathComponent + "/"
+        let fromCode = activeCode ?? BundleUpdater.builtinCode
+        var packEntries: [String: Data] = [:]   // 条目名 <sha><ext> -> 内容
+        if let packs = manifest["packs"] as? [[String: Any]] {
+            for pack in packs {
+                guard (pack["from"] as? Int) == fromCode,
+                      let file = pack["file"] as? String,
+                      let packSha = pack["sha256"] as? String, !packSha.isEmpty,
+                      let packSize = pack["size"] as? Int, packSize > 0,
+                      file.range(of: #"^packs/\d+/from-\d+\.zip$"#, options: .regularExpression) != nil
+                else { continue }
+                if let zipData = try? fetchData(BundleUpdater.siteRoot + file, maxBytes: 128 * 1024 * 1024),
+                   zipData.count == packSize, sha256Hex(zipData) == packSha,
+                   let entries = ZipReader.entries(zipData) {
+                    packEntries = entries
+                }
+                break
+            }
+        }
         var doneBytes = 0
         for item in todo {
             let ext = (item.path as NSString).pathExtension.isEmpty ? "" : "." + (item.path as NSString).pathExtension
-            let data = try fetchData(manifestBase + "objects/\(item.sha)\(ext)", maxBytes: 64 * 1024 * 1024)
+            let data: Data
+            if let packed = packEntries[item.sha + ext] {
+                data = packed
+            } else {
+                data = try fetchData(BundleUpdater.siteRoot + "objects/\(item.sha)\(ext)", maxBytes: 64 * 1024 * 1024)
+            }
             guard sha256Hex(data) == item.sha else {
                 throw CheckError.fetch("\(item.path) 的哈希不对")
             }
@@ -372,5 +402,70 @@ final class BundleUpdater {
         } catch {
             throw CheckError.badSignature
         }
+    }
+}
+
+/// 最小 ZIP 读取器：只做增量包需要的中央目录解析 + stored/deflate 解压。
+/// 结构或解压有任何对不上就整体返回 nil，调用方回退 objects 单文件通道；
+/// 解出的每个文件随后还会再验一次 SHA-256，坏数据进不了暂存目录。
+enum ZipReader {
+    static func entries(_ zip: Data) -> [String: Data]? {
+        let bytes = [UInt8](zip)
+        func u16(_ off: Int) -> Int { Int(bytes[off]) | (Int(bytes[off + 1]) << 8) }
+        func u32(_ off: Int) -> Int { u16(off) | (u16(off + 2) << 16) }
+        // 末尾中央目录记录（EOCD）：从尾部向前找签名 0x06054b50
+        guard bytes.count >= 22 else { return nil }
+        var eocd = -1
+        var i = bytes.count - 22
+        let floor = max(0, bytes.count - 22 - 65536)
+        while i >= floor {
+            if bytes[i] == 0x50 && bytes[i + 1] == 0x4b && bytes[i + 2] == 0x05 && bytes[i + 3] == 0x06 {
+                eocd = i; break
+            }
+            i -= 1
+        }
+        guard eocd >= 0 else { return nil }
+        let count = u16(eocd + 10)
+        var off = u32(eocd + 16)
+        guard count > 0 && count <= 100000, off > 0, off < bytes.count else { return nil }
+        var result: [String: Data] = [:]
+        for _ in 0..<count {
+            guard off + 46 <= bytes.count,
+                  bytes[off] == 0x50 && bytes[off + 1] == 0x4b && bytes[off + 2] == 0x01 && bytes[off + 3] == 0x02
+            else { return nil }
+            let method = u16(off + 10)
+            let compSize = u32(off + 20)
+            let rawSize = u32(off + 24)
+            let nameLen = u16(off + 28)
+            let extraLen = u16(off + 30)
+            let commentLen = u16(off + 32)
+            let localOff = u32(off + 42)
+            guard off + 46 + nameLen <= bytes.count,
+                  let name = String(bytes: bytes[(off + 46)..<(off + 46 + nameLen)], encoding: .utf8)
+            else { return nil }
+            off += 46 + nameLen + extraLen + commentLen
+            // 本地文件头：跳过其文件名/扩展区才是数据
+            guard localOff + 30 <= bytes.count,
+                  bytes[localOff] == 0x50 && bytes[localOff + 1] == 0x4b
+                    && bytes[localOff + 2] == 0x03 && bytes[localOff + 3] == 0x04
+            else { return nil }
+            let dataOff = localOff + 30 + u16(localOff + 26) + u16(localOff + 28)
+            guard dataOff + compSize <= bytes.count, rawSize >= 0, rawSize <= 512 * 1024 * 1024
+            else { return nil }
+            let comp = Array(bytes[dataOff..<(dataOff + compSize)])
+            if method == 0 {
+                guard comp.count == rawSize else { return nil }
+                result[name] = Data(comp)
+            } else if method == 8 {
+                guard rawSize > 0 else { result[name] = Data(); continue }
+                var out = [UInt8](repeating: 0, count: rawSize)
+                let written = compression_decode_buffer(&out, rawSize, comp, comp.count, nil, COMPRESSION_ZLIB)
+                guard written == rawSize else { return nil }
+                result[name] = Data(out)
+            } else {
+                return nil
+            }
+        }
+        return result
     }
 }

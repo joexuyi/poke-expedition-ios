@@ -124,7 +124,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
 
     private func setupMarker() {
         let label = UILabel()
-        label.text = "PokeExpedition iOS build 2 / bundle 188"
+        label.text = "PokeExpedition iOS build 3 / bundle 188"
         label.font = .systemFont(ofSize: 10)
         label.textColor = UIColor.white.withAlphaComponent(0.55)
         label.backgroundColor = UIColor.black.withAlphaComponent(0.25)
@@ -140,7 +140,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
 
     private func updateMarker() {
         let code = bridge?.updater.activeCode ?? BundleUpdater.builtinCode
-        markerLabel?.text = "PokeExpedition iOS build 2 / bundle \(code)"
+        markerLabel?.text = "PokeExpedition iOS build 3 / bundle \(code)"
     }
 
     // MARK: - Toast
@@ -198,7 +198,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         let code = bridge?.updater.activeCode ?? BundleUpdater.builtinCode
         let alert = UIAlertController(
             title: "宝可梦远征",
-            message: "游戏版本 3.1.0（bundle \(code)）\nPokeExpedition iOS build 2\nbundle id com.joexuyi.pokeexpedition",
+            message: "游戏版本 3.1.0（bundle \(code)）\nPokeExpedition iOS build 3\nbundle id com.joexuyi.pokeexpedition",
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "好", style: .default))
         present(alert, animated: true)
