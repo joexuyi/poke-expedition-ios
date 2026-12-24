@@ -15,11 +15,11 @@ jobs:
       - name: Download official APK
         run: |
           mkdir -p "$RUNNER_TEMP/apk"
-          curl -L -o "$RUNNER_TEMP/apk/PokeExpedition-3.0.0.apk" "https://poke-ex.lozumi.com/files/PokeExpedition-3.0.0.apk"
-          ls -l "$RUNNER_TEMP/apk/PokeExpedition-3.0.0.apk"
+          curl -L -o "$RUNNER_TEMP/apk/PokeExpedition-3.1.0.apk" "https://poke-ex.lozumi.com/files/PokeExpedition-3.1.0.apk"
+          ls -l "$RUNNER_TEMP/apk/PokeExpedition-3.1.0.apk"
 
       - name: Inject www resources from APK
-        run: bash fetch_www.sh "$RUNNER_TEMP/apk/PokeExpedition-3.0.0.apk"
+        run: bash fetch_www.sh "$RUNNER_TEMP/apk/PokeExpedition-3.1.0.apk"
 
       - name: Build unsigned app
         run: |
