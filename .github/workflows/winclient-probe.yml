@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 60
     env:
       POKE_USER: ${{ secrets.POKE_USER }}
-      POKE_PASS: ${{ secrets.POKE_PASS }}
+      POKE_PASS: ${{ secrets.JOEGINOJJ }}
     steps:
       - name: Download official Windows client
         run: |
