@@ -106,4 +106,32 @@ if [ "$COUNT" != "$PATCH191_FILES" ] || [ "$BYTES" != "$PATCH191_BYTES" ]; then
   echo "警告: 打补丁后 www 计数不一致，请核查" >&2
   exit 1
 fi
-echo "www 注入完成（bundle 191） -> $(pwd)/www"
+
+# ---- 私服版（build 8 起）：对 _expedition/game.js 打四处补丁（与安卓 prepare_www.sh 同一套） ----
+# 原生层 ApiClient（host 写死拼接）/ WSClient（validateURL 改写）已把账号与对战流量
+# 钉死家里私服，这一层是纵深防御：让 JS 自己拼的 SITE / siteBase / REMOTE_WS 也只
+# 指向私服。热更新（按 Joe 指令仍走官方）覆盖 www 后补丁会失效，但桥层改写兜底，
+# 账号/对战流量仍只落私服。逐处断言命中次数，命中不符即中止构建。
+python3 - <<'PYEOF'
+path = 'www/_expedition/game.js'
+src = open(path, encoding='utf-8').read()
+patches = [
+    ('SITE = "https://poke-ex.lozumi.com"',
+     'SITE = "http://192.168.3.123:8000"'),
+    (r'/^https:\/\/poke-ex\.lozumi\.com(\/[a-z0-9-]+)?\/?$/',
+     r'/^http:\/\/192\.168\.3\.123:8000\/?$/'),
+    ('REMOTE_WS = "wss://poke-ex.lozumi.com/api/battle/v1/ws"',
+     'REMOTE_WS = "ws://192.168.3.123:8000/api/battle/v1/ws"'),
+    # wsUrl() 与节点探测 probeOne 两处拼 WS 地址，命中 2 次都改
+    ('.replace(/^https:/, "wss:")',
+     '.replace(/^http:/, "ws:")', 2),
+]
+for old, new, *expect in patches:
+    want = expect[0] if expect else 1
+    n = src.count(old)
+    assert n == want, f'私服补丁命中 {n} 次（期望 {want}）: {old[:60]}'
+    src = src.replace(old, new)
+open(path, 'w', encoding='utf-8').write(src)
+print('私服补丁已应用: 4 处')
+PYEOF
+echo "www 注入完成（bundle 191 + 私服补丁） -> $(pwd)/www"

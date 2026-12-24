@@ -153,7 +153,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             if let t = self.webView?.title, t.hasPrefix("DBG") {
                 let s = AVAudioSession.sharedInstance()
                 let port = s.currentRoute.outputs.first?.portType.rawValue ?? "none"
-                self.markerLabel?.text = t + " / b7 out=" + port + (s.isOtherAudioPlaying ? " other" : "")
+                self.markerLabel?.text = t + " / b8 out=" + port + (s.isOtherAudioPlaying ? " other" : "")
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
@@ -264,7 +264,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
 
     private func setupMarker() {
         let label = UILabel()
-        label.text = "PokeExpedition iOS build 6 离线版 / bundle 191"
+        label.text = "PokeExpedition iOS build 8 私服版 / bundle 191"
         label.font = .systemFont(ofSize: 10)
         label.textColor = UIColor.white.withAlphaComponent(0.55)
         label.backgroundColor = UIColor.black.withAlphaComponent(0.25)
@@ -280,7 +280,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
 
     private func updateMarker() {
         let code = bridge?.updater.activeCode ?? BundleUpdater.builtinCode
-        markerLabel?.text = "PokeExpedition iOS build 6 离线版 / bundle \(code)"
+        markerLabel?.text = "PokeExpedition iOS build 8 私服版 / bundle \(code)"
     }
 
     // MARK: - Toast
@@ -338,7 +338,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         let code = bridge?.updater.activeCode ?? BundleUpdater.builtinCode
         let alert = UIAlertController(
             title: "宝可梦远征",
-            message: "游戏版本 3.1.0（bundle \(code)）\nPokeExpedition iOS build 6（离线版）\nbundle id com.joexuyi.pokeexpedition",
+            message: "游戏版本 3.1.0（bundle \(code)）\nPokeExpedition iOS build 8（私服版）\nbundle id com.joexuyi.pokeexpedition",
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "好", style: .default))
         present(alert, animated: true)

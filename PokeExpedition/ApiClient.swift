@@ -14,6 +14,10 @@ final class ApiClient: NSObject, URLSessionTaskDelegate {
 
     private let allowedPrefixes = ["/api/account/v1/", "/api/cloud/v1/",
                                    "/api/account/v2/", "/api/cloud/v2/", "/api/battle/v1/"]
+    // 私服版（build 8 起）：账号 API 只连家里私服，地址在原生层写死。
+    // JS 只能传 path（且须过 validatePath 白名单），host 永远由这里拼接，
+    // 热更新覆盖 www 也改不了流量落点；本类没有任何指向官方的路径。
+    private let serverBase = "http://192.168.3.123:8000"
     private let allowedHeaderNames: Set<String> = ["if-match", "if-none-match", "x-play-id"]
     private let maxBody = 4 * 1024 * 1024
 
@@ -66,10 +70,6 @@ final class ApiClient: NSObject, URLSessionTaskDelegate {
         func done(_ status: Int, _ headers: String, _ body: String) {
             bridge?.apiCallback(id: id, status: status, headersJson: headers, body: body)
         }
-        // 离线版（build 4 起）：账号/云存档/对战 API 全部关闭，不发任何请求，
-        // 按网络失败回给 JS（status 0 是游戏既有的断网处理路径）。
-        done(0, "{}", "离线版：联网功能已关闭")
-        return
         let m = method.uppercased()
         guard ["GET", "POST", "PUT", "DELETE"].contains(m) else {
             done(0, "{}", "不支持的请求方法：\(method)")
@@ -87,7 +87,7 @@ final class ApiClient: NSObject, URLSessionTaskDelegate {
                 return
             }
         }
-        guard let url = URL(string: "https://poke-ex.lozumi.com" + path) else {
+        guard let url = URL(string: serverBase + path) else {
             done(0, "{}", "不允许的接口路径")
             return
         }

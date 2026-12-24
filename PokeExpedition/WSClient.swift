@@ -32,14 +32,26 @@ final class WSConnection {
         self.queue = queue
     }
 
-    // MARK: - URL 白名单（n0.h）
+    // MARK: - URL 白名单 + 私服改写（n0.h 的私服版，与安卓 WsClient.resolveTarget 同一套）
 
-    struct Target { var host: String; var requestTarget: String }
+    struct Target {
+        var endpointHost: String    // 实际连接的地址（永远是家里私服）
+        var hostHeader: String      // 握手 Host 头
+        var requestTarget: String   // path + query（改写时原样保留）
+    }
 
+    /// 私服版（build 8 起）：对战 WS 只许落家里私服 192.168.3.123:8000（明文 ws）。
+    /// 放行并改写的入站形状（其余一律拒绝）：
+    ///  (a) ws://192.168.3.123:8000/api/battle/v1/ws —— 私服直连（www 已打私服补丁时）；
+    ///  (b) wss://poke-ex.lozumi.com 或其子域 + 同路径 —— 官方形状（热更新覆盖 www 后
+    ///      JS 仍会拼这个地址）：只改写落点、保留 path+query，绝不真连官方；
+    ///  (c) http(s)://192.168.3.123:8000 + 同路径 —— appIdentity.base 已改私服 http，
+    ///      未打补丁的 wsUrl() 把 http 拼不成 ws: 时的兜底形状。
+    /// 三种形状的实际连接目标完全一致：192.168.3.123:8000 明文 TCP。
     static func validateURL(_ href: String) -> Target? {
         guard !href.isEmpty, href.count <= 512,
               href.unicodeScalars.allSatisfy({ $0.value >= 33 && $0.value < 127 }) else { return nil }
-        let pattern = "^(wss?)://([^/?#]+)(/[^?#]*)(\\?[A-Za-z0-9_.~=&%-]*)?$"
+        let pattern = "^(wss?|https?)://([^/?#]+)(/[^?#]*)(\\?[A-Za-z0-9_.~=&%-]*)?$"
         guard let re = try? NSRegularExpression(pattern: pattern),
               let m = re.firstMatch(in: href, range: NSRange(href.startIndex..., in: href)) else { return nil }
         func group(_ i: Int) -> String {
@@ -47,13 +59,24 @@ final class WSConnection {
             guard r.location != NSNotFound, let range = Range(r, in: href) else { return "" }
             return String(href[range])
         }
-        guard group(1) == "wss" else { return nil }
+        let scheme = group(1)
         let host = group(2)
         let path = group(3)
         let query = group(4)
+        guard path == "/api/battle/v1/ws" else { return nil }
+        let server = Target(endpointHost: "192.168.3.123",
+                            hostHeader: "192.168.3.123:8000",
+                            requestTarget: path + query)
+        // (a)/(c) 私服直连形状
+        if host == "192.168.3.123:8000" || host == "192.168.3.123" {
+            guard scheme == "ws" || scheme == "http" || scheme == "https" else { return nil }
+            return server
+        }
+        // (b) 官方形状 -> 改写到私服（子域标签校验沿用原 n0.h 白名单，不放宽）
+        guard scheme == "wss" else { return nil }
         let base = "poke-ex.lozumi.com"
         if host == base {
-            guard path == "/api/battle/v1/ws" else { return nil }
+            return server
         } else if host.hasSuffix("." + base) {
             let prefix = String(host.dropLast(base.count))   // 含结尾 "."
             guard let labelRe = try? NSRegularExpression(pattern: "^([a-z0-9-]+\\.)+$"),
@@ -62,17 +85,16 @@ final class WSConnection {
             for label in prefix.dropLast().split(separator: ".") {
                 if label.hasPrefix("-") || label.hasSuffix("-") { return nil }
             }
-            guard path == "/api/battle/v1/ws" else { return nil }
+            return server
         } else { return nil }
-        return Target(host: host, requestTarget: path + query)
     }
 
     // MARK: - 连接与握手
 
     func open(target: Target, headersJson: String) {
-        let tls = NWProtocolTLS.Options()
-        let params = NWParameters(tls: tls)
-        let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(target.host), port: 443)
+        // 私服是局域网明文 ws：普通 TCP，不上 TLS（validateURL 只产出私服目标，端口写死 8000）。
+        let params = NWParameters.tcp
+        let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(target.endpointHost), port: 8000)
         let c = NWConnection(to: endpoint, using: params)
         conn = c
         c.stateUpdateHandler = { [weak self] state in
@@ -101,7 +123,7 @@ final class WSConnection {
 
         var lines: [String] = []
         lines.append("GET \(target.requestTarget) HTTP/1.1")
-        lines.append("Host: \(target.host)")
+        lines.append("Host: \(target.hostHeader)")
         lines.append("Upgrade: websocket")
         lines.append("Connection: Upgrade")
         lines.append("Sec-WebSocket-Key: \(wsKey)")
@@ -405,16 +427,16 @@ final class NetManager {
     /// netOpen（槽位 0）成功返回 "ok"；netOpenSlot 返回 "ok:<connId>"。失败返回错误串。
     func open(slot: Int, href: String, headersJson: String) -> String {
         guard let target = WSConnection.validateURL(href) else { return "不允许的地址" }
-        _ = target
         var result = ""
         queue.sync {
             let next = (counters[slot] ?? 0) + 1
             counters[slot] = next
             currentBySlot[slot] = next
-            // 离线版（build 4 起）：不建立真实连接，直接按连接失败回一个 error 事件
-            //（游戏既有的断网处理路径），不向服务器发任何数据。
-            emit(type: "error", data: jsonStringify(["code": 0, "reason": "离线版：联网功能已关闭"]),
-                 connId: next)
+            // 私服版（build 8 起）：恢复真实连接（目标已由 validateURL 钉死私服）。
+            let conn = WSConnection(connId: next, slot: slot, queue: queue)
+            conn.manager = self
+            connections[next] = conn
+            conn.open(target: target, headersJson: headersJson)
             result = slot == 0 ? "ok" : "ok:\(next)"
         }
         return result
