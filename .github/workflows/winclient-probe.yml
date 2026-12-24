@@ -46,13 +46,13 @@ jobs:
           sleep 3
           import -window root "$GITHUB_WORKSPACE/shot2.png" || true
           if [ -n "$POKE_USER" ] && [ -n "$POKE_PASS" ]; then
-            # open login/register panel (button measured on v3 shot6: ~840,442)
-            xdotool mousemove 840 442 click 1 || true
+            # open login/register panel (button center measured on v4 shot7: 840,479; v4 clicked 840,442 and missed)
+            xdotool mousemove 840 479 click 1 || true
+            sleep 2
+            xdotool mousemove 840 479 click 1 || true
             sleep 3
             import -window root "$GITHUB_WORKSPACE/shot3.png" || true
-            # account field (centered modal, approx), then Tab to password
-            xdotool mousemove 640 350 click 1 || true
-            sleep 1
+            # panel may autofocus the account field: type directly, Tab to password
             xdotool type --delay 60 "$POKE_USER" || true
             sleep 1
             xdotool key Tab || true
