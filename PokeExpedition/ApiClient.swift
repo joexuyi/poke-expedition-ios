@@ -17,7 +17,7 @@ final class ApiClient: NSObject, URLSessionTaskDelegate {
     // 私服版（build 8 起）：账号 API 只连家里私服，地址在原生层写死。
     // JS 只能传 path（且须过 validatePath 白名单），host 永远由这里拼接，
     // 热更新覆盖 www 也改不了流量落点；本类没有任何指向官方的路径。
-    private let serverBase = "http://192.168.3.123:8000"
+    private let serverBase = "https://poke.joegino.top"
     private let allowedHeaderNames: Set<String> = ["if-match", "if-none-match", "x-play-id"]
     private let maxBody = 4 * 1024 * 1024
 

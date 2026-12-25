@@ -5,6 +5,9 @@ on:
   push:
     branches: [ main ]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-latest
@@ -40,3 +43,11 @@ jobs:
         with:
           name: PokeExpedition-unsigned-ipa
           path: PokeExpedition-unsigned.ipa
+
+      - name: Publish IPA to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ios-joegino-$(date -u +%Y%m%d-%H%M%S)"
+          gh release create "$TAG" PokeExpedition-unsigned.ipa --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes "auto build $GITHUB_SHA"
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_STEP_SUMMARY"

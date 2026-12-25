@@ -119,14 +119,13 @@ path = 'www/_expedition/game.js'
 src = open(path, encoding='utf-8').read()
 patches = [
     ('SITE = "https://poke-ex.lozumi.com"',
-     'SITE = "http://192.168.3.123:8000"'),
+     'SITE = "https://poke.joegino.top"'),
     (r'/^https:\/\/poke-ex\.lozumi\.com(\/[a-z0-9-]+)?\/?$/',
-     r'/^http:\/\/192\.168\.3\.123:8000\/?$/'),
+     r'/^https:\/\/poke\.joegino\.top\/?$/'),
     ('REMOTE_WS = "wss://poke-ex.lozumi.com/api/battle/v1/ws"',
-     'REMOTE_WS = "ws://192.168.3.123:8000/api/battle/v1/ws"'),
-    # wsUrl() 与节点探测 probeOne 两处拼 WS 地址，命中 2 次都改
-    ('.replace(/^https:/, "wss:")',
-     '.replace(/^http:/, "ws:")', 2),
+     'REMOTE_WS = "wss://poke.joegino.top/api/battle/v1/ws"'),
+    # wsUrl() 与节点探测 probeOne 两处用 siteBase().replace(/^https:/, "wss:") 拼 wss 地址，
+    # siteBase 已是 https://poke.joegino.top，官方原样保留即得到 wss://poke.joegino.top/...（无端口）。
     # 家里简化版表单（Joe 2026-12-25）：登录只输账户名+密码——把 loginView 的
     # 验证码框换成空占位 + 固定假值（服务端已不验验证码，假值只是过客户端非空检查），
     # 标题「用户名或邮箱」改回「用户名」（私服登录只认用户名）。
@@ -146,7 +145,7 @@ for old, new, *expect in patches:
     assert n == want, f'私服补丁命中 {n} 次（期望 {want}）: {old[:60]}'
     src = src.replace(old, new)
 open(path, 'w', encoding='utf-8').write(src)
-print('私服补丁已应用: 7 处')
+print('私服补丁已应用: 6 处')
 PYEOF
 
 # ---- 补丁 8（build 10 起）：水印图只保留「宝可梦·远征」 ----
@@ -173,4 +172,4 @@ with open(mpath, 'w') as f:
     json.dump(m, f, separators=(',', ':'))
 print('水印补丁已应用: 第 8 处（watermark.png 只保留「宝可梦·远征」）')
 PYEOF
-echo "www 注入完成（bundle 196 + 补丁共 8 处） -> $(pwd)/www"
+echo "www 注入完成（bundle 196 + 补丁共 7 处） -> $(pwd)/www"

@@ -40,14 +40,13 @@ final class WSConnection {
         var requestTarget: String   // path + query（改写时原样保留）
     }
 
-    /// 私服版（build 8 起）：对战 WS 只许落家里私服 192.168.3.123:8000（明文 ws）。
+    /// 纯 HTTPS 版：对战 WS 只许落 poke.joegino.top（wss，443 TLS，不带端口）。
     /// 放行并改写的入站形状（其余一律拒绝）：
-    ///  (a) ws://192.168.3.123:8000/api/battle/v1/ws —— 私服直连（www 已打私服补丁时）；
+    ///  (a) wss://poke.joegino.top/api/battle/v1/ws —— 私服直连（www 已打补丁时）；
     ///  (b) wss://poke-ex.lozumi.com 或其子域 + 同路径 —— 官方形状（热更新覆盖 www 后
     ///      JS 仍会拼这个地址）：只改写落点、保留 path+query，绝不真连官方；
-    ///  (c) http(s)://192.168.3.123:8000 + 同路径 —— appIdentity.base 已改私服 http，
-    ///      未打补丁的 wsUrl() 把 http 拼不成 ws: 时的兜底形状。
-    /// 三种形状的实际连接目标完全一致：192.168.3.123:8000 明文 TCP。
+    ///  (c) ws/http/https://poke.joegino.top + 同路径 —— 兜底形状。
+    /// 三种形状的实际连接目标完全一致：poke.joegino.top:443 TLS。
     static func validateURL(_ href: String) -> Target? {
         guard !href.isEmpty, href.count <= 512,
               href.unicodeScalars.allSatisfy({ $0.value >= 33 && $0.value < 127 }) else { return nil }
@@ -64,12 +63,12 @@ final class WSConnection {
         let path = group(3)
         let query = group(4)
         guard path == "/api/battle/v1/ws" else { return nil }
-        let server = Target(endpointHost: "192.168.3.123",
-                            hostHeader: "192.168.3.123:8000",
+        let server = Target(endpointHost: "poke.joegino.top",
+                            hostHeader: "poke.joegino.top",
                             requestTarget: path + query)
         // (a)/(c) 私服直连形状
-        if host == "192.168.3.123:8000" || host == "192.168.3.123" {
-            guard scheme == "ws" || scheme == "http" || scheme == "https" else { return nil }
+        if host == "poke.joegino.top" {
+            guard scheme == "wss" || scheme == "ws" || scheme == "http" || scheme == "https" else { return nil }
             return server
         }
         // (b) 官方形状 -> 改写到私服（子域标签校验沿用原 n0.h 白名单，不放宽）
@@ -92,9 +91,9 @@ final class WSConnection {
     // MARK: - 连接与握手
 
     func open(target: Target, headersJson: String) {
-        // 私服是局域网明文 ws：普通 TCP，不上 TLS（validateURL 只产出私服目标，端口写死 8000）。
-        let params = NWParameters.tcp
-        let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(target.endpointHost), port: 8000)
+        // 对战 WS 走 wss：TLS（系统根证书校验，SNI 取 endpointHost）+ 443，地址不带端口。
+        let params = NWParameters.tls
+        let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(target.endpointHost), port: 443)
         let c = NWConnection(to: endpoint, using: params)
         conn = c
         c.stateUpdateHandler = { [weak self] state in

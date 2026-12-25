@@ -180,7 +180,7 @@ final class Bridge {
         let identity: [String: Any] = [
             "platform": "android",   // 待实测决策（契约 §10.1）：先与安卓原样一致
             "env": "prod",
-            "base": "http://192.168.3.123:8000",   // 私服版（build 8 起）：写死家里私服，与安卓版 ServerConfig.BASE 一致
+            "base": "https://poke.joegino.top",   // 纯 HTTPS 版：写死 poke.joegino.top（443，无端口）
             "apk": BundleUpdater.apkVersionCode,
             "version": "3.1.0",
             "signer": NSNull(),      // iOS 无安卓签名证书；JS 对 null 的路径已核（契约 §1）
