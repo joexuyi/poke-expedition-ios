@@ -140,13 +140,20 @@ PYEOF
 
 # ---- 补丁 8：水印图只保留「宝可梦·远征」（与 ios/fetch_www.sh 同步） ----
 # 开始画面左下角水印右半是「B站@秘制のJN」署名，Joe 指定删去。新图由官方原图裁去
-# 右半得到（73×14，左半逐像素不变），base64 文本存放在 assets/watermark-title-only.png.b64，
+# 右半得到（73×14，左半逐像素不变）。Joe 定版（2026-12-25）：这张图是长期资产，
+# 全仓库只存一份 canonical——仓库根 assets/watermark-title-only.png.b64（本地工作树
+# 里在 ios/assets/ 下），iOS 与安卓两端脚本都引用同一份，安卓这边不另存、不另改。
 # 构建时解码还原；同步改 bundle-manifest.json 里该文件的登记，保持清单与文件一致。
 WWW="$WWW" python3 - <<'PYEOF'
 import base64, hashlib, json, os
 www = os.environ['WWW']
 WM_SHA = 'ebc352174d82cd8c24c2ff3ed81f2ce2791ac50ef99af11c0c59270f9dcc7202'
-data = base64.b64decode(open('assets/watermark-title-only.png.b64').read())
+# canonical 资产位置：仓库克隆布局在 ../assets/，本地工作树布局在 ../ios/assets/
+_cands = [os.path.join('..', 'assets', 'watermark-title-only.png.b64'),
+          os.path.join('..', 'ios', 'assets', 'watermark-title-only.png.b64')]
+_asset = next((c for c in _cands if os.path.exists(c)), None)
+assert _asset, '找不到水印图 canonical 资产（assets/watermark-title-only.png.b64）'
+data = base64.b64decode(open(_asset).read())
 assert hashlib.sha256(data).hexdigest() == WM_SHA, '水印图资产哈希不对'
 dest = os.path.join(www, '_expedition', 'assets', 'ui', 'watermark.png')
 with open(dest, 'wb') as f:
