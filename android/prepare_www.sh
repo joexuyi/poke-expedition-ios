@@ -3,7 +3,7 @@
 #
 # 流程（与 ios/fetch_www.sh 同源同校验）：
 #   1) 官方 3.1.0 APK 验大小 + SHA-256（钉死值），解出 assets/www（bundle 188）
-#   2) 打官方 bundle 191 增量包（清单/增量包哈希钉死校验），与 iOS 版内置资源一致
+#   2) 打官方 bundle 196 增量包（from-188 一步包，清单/增量包哈希钉死校验），与 iOS 版内置资源一致
 #   3) 对 _expedition/game.js 打「私服补丁」（逐处断言命中次数）：前四处是私服指向，
 #      后三处是家里简化版表单补丁（Joe 2026-12-25：登录/注册去邮箱、验证码、勾选）：
 #      - SITE 常量            -> http://192.168.3.123:8000
@@ -53,28 +53,28 @@ mv "$WORK"/assets/www/* app/src/main/assets/www/
 rm -rf "$WORK"
 WWW=app/src/main/assets/www
 
-# ---- bundle 191 增量包（与 ios/fetch_www.sh 同一组钉死值） ----
-PATCH191_MANIFEST_URL="https://poke-ex.lozumi.com/api/v1/bundles/191.json"
-PATCH191_MANIFEST_SHA="8ca424df43a2e239849521ffcc98ac39f0f7f2662e361ccd8ce01e87bfbd3ef5"
-PATCH191_PACK_URL="https://poke-ex.lozumi.com/packs/191/from-188.zip"
-PATCH191_PACK_SHA="e43283a147ad59f0a4cd28496dfb7eb9f503edea51589ef57ab3f68d63c81b0f"
+# ---- bundle 196 增量包（与 ios/fetch_www.sh 同一组钉死值） ----
+PATCH196_MANIFEST_URL="https://poke-ex.lozumi.com/api/v1/bundles/196.json"
+PATCH196_MANIFEST_SHA="c7beaa610b353cc2d12c6c44cf92f9c948c4d462e7a0aaf237282647c30e6334"
+PATCH196_PACK_URL="https://poke-ex.lozumi.com/packs/196/from-188.zip"
+PATCH196_PACK_SHA="596bc9dcec0fbe0f6e42422fd0bcd5bae392175afd2065062f5ce35d97758968"
 
-curl -fsSL -o .patch191.json "$PATCH191_MANIFEST_URL"
-curl -fsSL -o .patch191.zip "$PATCH191_PACK_URL"
-M_SHA=$(shasum -a 256 .patch191.json | awk '{print $1}')
-P_SHA=$(shasum -a 256 .patch191.zip | awk '{print $1}')
-if [ "$M_SHA" != "$PATCH191_MANIFEST_SHA" ] || [ "$P_SHA" != "$PATCH191_PACK_SHA" ]; then
-  echo "bundle 191 补丁哈希不对: manifest=$M_SHA pack=$P_SHA" >&2; exit 1
+curl -fsSL -o .patch196.json "$PATCH196_MANIFEST_URL"
+curl -fsSL -o .patch196.zip "$PATCH196_PACK_URL"
+M_SHA=$(shasum -a 256 .patch196.json | awk '{print $1}')
+P_SHA=$(shasum -a 256 .patch196.zip | awk '{print $1}')
+if [ "$M_SHA" != "$PATCH196_MANIFEST_SHA" ] || [ "$P_SHA" != "$PATCH196_PACK_SHA" ]; then
+  echo "bundle 196 补丁哈希不对: manifest=$M_SHA pack=$P_SHA" >&2; exit 1
 fi
-echo "bundle 191 补丁校验通过"
+echo "bundle 196 补丁校验通过"
 
 WWW="$WWW" python3 - <<'PYEOF'
 import json, zipfile, hashlib, os
 www = os.environ['WWW']
 old = json.load(open(os.path.join(www, 'bundle-manifest.json')))
-new = json.load(open('.patch191.json'))
-assert new['bundle'] == 191, new['bundle']
-z = zipfile.ZipFile('.patch191.zip')
+new = json.load(open('.patch196.json'))
+assert new['bundle'] == 196, new['bundle']
+z = zipfile.ZipFile('.patch196.zip')
 changed = 0
 for path, (sha, size) in new['files'].items():
     if old['files'].get(path) == [sha, size]:
@@ -87,13 +87,13 @@ for path, (sha, size) in new['files'].items():
     with open(dest, 'wb') as f:
         f.write(data)
     changed += 1
-assert changed == 13, changed
+assert changed == 14, changed
 builtin = {k: new[k] for k in ('assets', 'bundle', 'files', 'format', 'nativeApi', 'version')}
 with open(os.path.join(www, 'bundle-manifest.json'), 'w') as f:
     json.dump(builtin, f, separators=(',', ':'))
-print('bundle 191 补丁已应用: 替换文件', changed)
+print('bundle 196 补丁已应用: 替换文件', changed)
 PYEOF
-rm -f .patch191.json .patch191.zip
+rm -f .patch196.json .patch196.zip
 
 COUNT=$(find "$WWW" -type f | wc -l | tr -d ' ')
 if [ "$COUNT" != "18250" ]; then
@@ -138,4 +138,26 @@ open(path, 'w', encoding='utf-8').write(src)
 print('私服补丁已应用: 7 处')
 PYEOF
 
-echo "www 准备完成（bundle 191 + 私服补丁） -> $(pwd)/$WWW"
+# ---- 补丁 8：水印图只保留「宝可梦·远征」（与 ios/fetch_www.sh 同步） ----
+# 开始画面左下角水印右半是「B站@秘制のJN」署名，Joe 指定删去。新图由官方原图裁去
+# 右半得到（73×14，左半逐像素不变），base64 文本存放在 assets/watermark-title-only.png.b64，
+# 构建时解码还原；同步改 bundle-manifest.json 里该文件的登记，保持清单与文件一致。
+WWW="$WWW" python3 - <<'PYEOF'
+import base64, hashlib, json, os
+www = os.environ['WWW']
+WM_SHA = 'ebc352174d82cd8c24c2ff3ed81f2ce2791ac50ef99af11c0c59270f9dcc7202'
+data = base64.b64decode(open('assets/watermark-title-only.png.b64').read())
+assert hashlib.sha256(data).hexdigest() == WM_SHA, '水印图资产哈希不对'
+dest = os.path.join(www, '_expedition', 'assets', 'ui', 'watermark.png')
+with open(dest, 'wb') as f:
+    f.write(data)
+assert hashlib.sha256(open(dest, 'rb').read()).hexdigest() == WM_SHA, '水印图替换后哈希不对'
+mpath = os.path.join(www, 'bundle-manifest.json')
+m = json.load(open(mpath))
+m['files']['_expedition/assets/ui/watermark.png'] = [WM_SHA, len(data)]
+with open(mpath, 'w') as f:
+    json.dump(m, f, separators=(',', ':'))
+print('水印补丁已应用: 第 8 处（watermark.png 只保留「宝可梦·远征」）')
+PYEOF
+
+echo "www 准备完成（bundle 196 + 补丁共 8 处） -> $(pwd)/$WWW"
