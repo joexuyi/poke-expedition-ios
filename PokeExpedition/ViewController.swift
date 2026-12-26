@@ -7,8 +7,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
     private var webView: WKWebView?
     private var bridge: Bridge?
     private var server: LocalServer?
-    private var markerLabel: UILabel?
-    private var dbgTimer: Timer?
     private var toastLabel: UILabel?
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
@@ -31,7 +29,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive),
                                                name: AVAudioSession.routeChangeNotification, object: nil)
 
-        setupMarker()
 
         guard let wwwDir = Bundle.main.url(forResource: "www", withExtension: nil) else {
             showToast("缺少 www 资源（构建前需先运行 fetch_www.sh）")
@@ -113,8 +110,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             out.push(c ? String(c.state) : 'nil');
           } catch (e) { out.push('err'); }
         }
-        var base = 'DBG hidden=' + (window.__pokeAppHidden ? String(window.__pokeAppHidden()) : '?') + ' ctx=' + (out.length ? out.join(',') : 'none');
-        document.title = base;
         setTimeout(function(){
           var cyc = [];
           for (var j = 0; j < list.length; j++) {
@@ -129,14 +124,13 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
                     else if (typeof c2.resume === 'function') { var rq = c2.resume(); if (rq && rq.catch) rq.catch(function(){}); }
                   } catch (e) {}
                   cyc.push(String(c2.state));
-                  document.title = base + ' cyc=' + cyc.join(',');
                 };
                 if (sp && sp.then) sp.then(function(){ setTimeout(done, 250); }); else setTimeout(done, 250);
               } catch (e) { cyc.push('err'); }
             })(cc);
           }
         }, 350);
-      } catch (e) { document.title = 'DBG err'; }
+      } catch (e) {}
     })();
     """
 
@@ -146,18 +140,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 self?.evaluate(Self.audioRecoverJS)
             }
-        }
-        dbgTimer?.invalidate()
-        dbgTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] timer in
-            guard let self else { timer.invalidate(); return }
-            if let t = self.webView?.title, t.hasPrefix("DBG") {
-                let s = AVAudioSession.sharedInstance()
-                let port = s.currentRoute.outputs.first?.portType.rawValue ?? "none"
-                self.markerLabel?.text = t + " / b10 out=" + port + (s.isOtherAudioPlaying ? " other" : "")
-            }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
-            self?.dbgTimer?.invalidate()
         }
     }
 
@@ -191,13 +173,18 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         webView.scrollView.maximumZoomScale = 1.0
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         view.addSubview(webView)
-        if let marker = markerLabel { view.bringSubviewToFront(marker) }
         self.webView = webView
         webView.load(URLRequest(url: URL(string: "http://127.0.0.1:\(port)/")!))
     }
 
     // 音频引擎登记表（build 5）：包住 AudioContext 构造器，把游戏创建的每个音频上下文
     // 登记下来，供回前台时由 __pokeAudioRecover 统一 resume。
+    // build 11 声音看门狗：实机症状是「玩着玩着没声、过一会儿又突然有声」——恢复只靠
+    // 生命周期事件触发，LiveContainer 里通知还经常送不到客人应用，前台运行中上下文
+    // 被打断/渲染僵死后要等下一次事件才恢复。改为常驻巡查（2 秒一轮，仅页面可见时）：
+    // 非 running 的上下文走游戏自己的原始 resume 解锁；running 但 currentTime
+    // 几乎不走的判定渲染僵死，做一次 suspend→resume 周期（每上下文 15 秒内最多一次）。
+    // OfflineAudioContext 不参与（它靠 startRendering 工作，currentTime 不走是正常）。
     private static let audioKeeperJS = """
     (function(){
       try {
@@ -207,11 +194,15 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
           if (!Orig || Orig.__pokeWrapped) return;
           function Wrapped(){
             var args = Array.prototype.slice.call(arguments);
-            try { var c = Reflect.construct(Orig, args, Orig); reg.push(c); return c; }
+            var c;
+            try { c = Reflect.construct(Orig, args, Orig); }
             catch (e) {
               var F = Function.prototype.bind.apply(Orig, [null].concat(args));
-              var c2 = new F(); reg.push(c2); return c2;
+              c = new F();
             }
+            if (name === 'OfflineAudioContext') { try { c.__pokeOffline = true; } catch (e2) {} }
+            reg.push(c);
+            return c;
           }
           Wrapped.prototype = Orig.prototype;
           Wrapped.__pokeWrapped = true;
@@ -219,6 +210,12 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
           catch (e) { window[name] = Wrapped; }
         }
         wrap('AudioContext'); wrap('webkitAudioContext'); wrap('OfflineAudioContext');
+        function rawResume(c){
+          try {
+            if (typeof c.__rawResume === 'function') { var p = c.__rawResume.call(c); if (p && p.catch) p.catch(function(){}); }
+            else if (typeof c.resume === 'function') { var q = c.resume(); if (q && q.catch) q.catch(function(){}); }
+          } catch (e) {}
+        }
         window.__pokeAudioRecover = function(){
           for (var i = 0; i < reg.length; i++) {
             var c = reg[i];
@@ -229,6 +226,41 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
             } catch (e) {}
           }
         };
+        var lastTime = new WeakMap();
+        var lastCycle = new WeakMap();
+        setInterval(function(){
+          try {
+            if (document.hidden) return;
+            var now = Date.now();
+            for (var i = 0; i < reg.length; i++) {
+              var c = reg[i];
+              if (!c || c.__pokeOffline || !c.state || c.state === 'closed') continue;
+              if (c.state !== 'running') {
+                if (window.__pokeAppPause) { try { window.__pokeAppPause(false); } catch (e) {} }
+                rawResume(c);
+                try { lastTime.set(c, c.currentTime); } catch (e) {}
+                continue;
+              }
+              var prev = lastTime.get(c);
+              try { lastTime.set(c, c.currentTime); } catch (e) {}
+              if (prev === undefined) continue;
+              var advanced = c.currentTime - prev;
+              if (advanced >= 0 && advanced < 0.5) {
+                var lc = lastCycle.get(c) || 0;
+                if (now - lc > 15000) {
+                  lastCycle.set(c, now);
+                  (function(c2){
+                    try {
+                      var sp = c2.suspend();
+                      var done = function(){ rawResume(c2); };
+                      if (sp && sp.then) sp.then(function(){ setTimeout(done, 250); }); else setTimeout(done, 250);
+                    } catch (e) {}
+                  })(c);
+                }
+              }
+            }
+          } catch (e) {}
+        }, 2000);
       } catch (e) {}
     })();
     """
@@ -238,13 +270,11 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
     }
 
     func reloadPage() {
-        updateMarker()
         webView?.reload()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         sendInsets()
-        updateMarker()
     }
 
     override func viewSafeAreaInsetsDidChange() {
@@ -258,29 +288,6 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         let js = "window.__pokeNativeInsets={left:\(i.left),top:\(i.top),right:\(i.right),bottom:\(i.bottom)};"
             + "if(window.__applyNativeInsets)window.__applyNativeInsets(window.__pokeNativeInsets);"
         evaluate(js)
-    }
-
-    // MARK: - 版本标记（方便截图回报对版本）
-
-    private func setupMarker() {
-        let label = UILabel()
-        label.text = "PokeExpedition iOS build 10 私服版 / bundle 196"
-        label.font = .systemFont(ofSize: 10)
-        label.textColor = UIColor.white.withAlphaComponent(0.55)
-        label.backgroundColor = UIColor.black.withAlphaComponent(0.25)
-        label.isUserInteractionEnabled = false
-        label.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(label)
-        NSLayoutConstraint.activate([
-            label.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -6),
-            label.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -4),
-        ])
-        markerLabel = label
-    }
-
-    private func updateMarker() {
-        let code = bridge?.updater.activeCode ?? BundleUpdater.builtinCode
-        markerLabel?.text = "PokeExpedition iOS build 10 私服版 / bundle \(code)"
     }
 
     // MARK: - Toast
@@ -338,7 +345,7 @@ final class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate
         let code = bridge?.updater.activeCode ?? BundleUpdater.builtinCode
         let alert = UIAlertController(
             title: "宝可梦远征",
-            message: "游戏版本 3.1.0（bundle \(code)）\nPokeExpedition iOS build 10（私服版）\nbundle id com.joexuyi.pokeexpedition",
+            message: "游戏版本 3.1.0（bundle \(code)）\nPokeExpedition iOS build 11（私服版）\nbundle id com.joexuyi.pokeexpedition",
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "好", style: .default))
         present(alert, animated: true)
